@@ -1,0 +1,19 @@
+import * as CheckboxPrimitive from '@radix-ui/react-checkbox';
+import { Check } from 'lucide-react';
+import { cn } from '../../lib/utils';
+
+export function Checkbox({ className, ...props }) {
+  return (
+    <CheckboxPrimitive.Root
+      className={cn(
+        'peer h-4 w-4 shrink-0 rounded-[4px] border border-slate-300 bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-[#0B63F6] data-[state=checked]:bg-[#0B63F6] data-[state=checked]:text-white cursor-pointer',
+        className
+      )}
+      {...props}
+    >
+      <CheckboxPrimitive.Indicator className="flex items-center justify-center text-current">
+        <Check className="h-3 w-3 stroke-[2.5]" />
+      </CheckboxPrimitive.Indicator>
+    </CheckboxPrimitive.Root>
+  );
+}
