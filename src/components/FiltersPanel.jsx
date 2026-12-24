@@ -4,40 +4,59 @@ import {
   ChevronDown,
   ChevronLeft,
   CloudUpload,
-  Flame,
-  Pencil,
   Plus,
   Minus,
   X,
-  Zap,
   ListFilter,
+  Building2,
+  MapPin,
+  Briefcase,
+  Phone,
+  Printer,
+  Globe,
+  Users,
+  UserCheck,
+  UserPlus,
+  Tag,
+  Database,
 } from 'lucide-react';
 import { Card } from './ui/card';
 import { Input } from './ui/input';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { Checkbox } from './ui/checkbox';
-import { ENGAGE_SUGGESTIONS, ROLE_SUGGESTIONS, INTENT_SUGGESTIONS } from '../data/mockData';
+
+const DISPOSITION_QUICK_OPTIONS = [
+  'Disconnected Number',
+  'In House',
+  'Number Not In Service',
+  'Callback',
+  'Interested',
+  'Not Interested',
+  'Voice Mail',
+];
+
+const FILTER_SECTIONS = [
+  { key: 'name', group: 'Companies', label: 'Company Name', placeholder: 'e.g. Keller Williams...', icon: Building2 },
+  { key: 'location', group: 'Companies', label: 'City, State', placeholder: 'e.g. Austin, TX...', icon: MapPin },
+  { key: 'industry', group: 'Companies', label: 'Industry', placeholder: 'e.g. Real Estate, Graphics...', icon: Briefcase },
+  { key: 'companyPhone', group: 'Companies', label: 'Company Contact', placeholder: 'e.g. 2087734275 or email...', icon: Phone },
+  { key: 'fax', group: 'Companies', label: 'Fax', placeholder: 'e.g. 41...', icon: Printer },
+  { key: 'website', group: 'Companies', label: 'Website', placeholder: 'e.g. kellerwilliams.com...', icon: Globe },
+  { key: 'contacts', group: 'Contacts & Workflow', label: 'Contacts (Name / Phone / Email)', placeholder: 'Client name, phone, or email...', icon: Users },
+  { key: 'assignTo', group: 'Contacts & Workflow', label: 'Assign To', placeholder: 'Select or type user...', icon: UserCheck },
+  { key: 'assignBy', group: 'Contacts & Workflow', label: 'Assign By', placeholder: 'Select or type assigner...', icon: UserPlus },
+  { key: 'disposition', group: 'Contacts & Workflow', label: 'Disposition Type', placeholder: 'Select or type disposition...', icon: Tag },
+  { key: 'source', group: 'Contacts & Workflow', label: 'Source', placeholder: 'e.g. LinkedIn, CSV...', icon: Database },
+];
 
 export function FiltersPanel({
   collapsed,
   onToggleCollapse,
-  engagePills,
-  onRemoveEngagePill,
-  onAddEngagePill,
-  rolePills,
-  onRemoveRolePill,
-  onAddRolePill,
-  companyFilter,
-  onCompanyFilterChange,
-  contactFilter,
-  onContactFilterChange,
-  contactInfo,
-  onContactInfoChange,
-  minAccuracy,
-  onMinAccuracyChange,
-  intentPills,
-  onToggleIntentPill,
+  colSearch = {},
+  onColSearchChange,
+  usersList = [],
+  industryOptions = [],
+  dispositionOptions = [],
   onClearAll,
   activeFilterCount,
   onUploadListClick,
@@ -46,9 +65,9 @@ export function FiltersPanel({
   globalFilterSearch,
   onGlobalFilterSearchChange,
 }) {
-  const [expandedSection, setExpandedSection] = useState(null);
-  const [showRoleMenu, setShowRoleMenu] = useState(false);
+  const [expandedSection, setExpandedSection] = useState('name');
   const [showSavedMenu, setShowSavedMenu] = useState(false);
+  const [optionQuery, setOptionQuery] = useState({ industry: '', disposition: '' });
 
   const filterSearch = globalFilterSearch ?? '';
   const setFilterSearch = onGlobalFilterSearchChange ?? (() => {});
@@ -59,7 +78,7 @@ export function FiltersPanel({
         type="button"
         onClick={onToggleCollapse}
         title="Expand filters"
-        className="w-11 min-h-[520px] bg-white/95 border border-slate-200/80 rounded-2xl py-3.5 flex flex-col items-center gap-3 shrink-0 self-stretch shadow-xs hover:border-purple-300 hover:bg-purple-50/30 transition cursor-pointer"
+        className="w-11 min-h-[520px] bg-white/95 border border-slate-200/80 rounded-2xl py-3.5 flex flex-col items-center gap-3 shrink-0 self-start lg:sticky lg:top-4 shadow-xs hover:border-purple-300 hover:bg-purple-50/30 transition cursor-pointer"
       >
         <div className="relative">
           <div className="w-7 h-7 rounded-full border border-[#6D28D9]/40 bg-[#EDE9FE]/70 flex items-center justify-center text-[#6D28D9]">
@@ -76,18 +95,9 @@ export function FiltersPanel({
     );
   }
 
-  const filterLabels = [
-    'Likely to Engage Contacts',
-    'Contact Name or Email',
-    'Current Role',
-    'Contact Info',
-    'Accuracy Score',
-    'Buyer Intent',
-    'Company Name',
-  ];
   const anyLabelMatches =
     filterSearch.trim() &&
-    filterLabels.some((lbl) => lbl.toLowerCase().includes(filterSearch.toLowerCase()));
+    FILTER_SECTIONS.some((s) => s.label.toLowerCase().includes(filterSearch.toLowerCase()));
 
   const matchesSearch = (label) =>
     !filterSearch.trim() ||
@@ -98,8 +108,219 @@ export function FiltersPanel({
     setExpandedSection((prev) => (prev === key ? null : key));
   };
 
+  const renderSection = (section) => {
+    if (!matchesSearch(section.label)) return null;
+    const Icon = section.icon;
+    const value = colSearch[section.key] || '';
+    const isExpanded = expandedSection === section.key || Boolean(value.trim());
+
+    const isMultiSelect = section.key === 'industry' || section.key === 'disposition';
+    const selectedItems = isMultiSelect
+      ? value
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+
+    const toggleMultiOption = (item) => {
+      const exists = selectedItems.some((s) => s.toLowerCase() === item.toLowerCase());
+      const next = exists
+        ? selectedItems.filter((s) => s.toLowerCase() !== item.toLowerCase())
+        : [...selectedItems, item];
+      onColSearchChange?.(section.key, next.join(', '));
+    };
+
+    const matchingUsers =
+      section.key === 'assignTo' || section.key === 'assignBy'
+        ? usersList
+            .filter((u) => !value.trim() || u.name.toLowerCase().includes(value.trim().toLowerCase()))
+            .slice(0, 6)
+        : [];
+
+    const allIndustries = industryOptions;
+    const allDispositions = dispositionOptions.length > 0 ? dispositionOptions : DISPOSITION_QUICK_OPTIONS;
+    const multiOptions =
+      section.key === 'industry'
+        ? allIndustries.filter(
+            (ind) =>
+              !optionQuery.industry.trim() ||
+              ind.toLowerCase().includes(optionQuery.industry.trim().toLowerCase())
+          )
+        : section.key === 'disposition'
+        ? allDispositions.filter(
+            (st) =>
+              !optionQuery.disposition.trim() ||
+              st.toLowerCase().includes(optionQuery.disposition.trim().toLowerCase())
+          )
+        : [];
+
+    return (
+      <div
+        key={section.key}
+        className={`border rounded-xl bg-white transition-colors ${
+          value.trim() ? 'border-purple-300 bg-purple-50/20' : 'border-slate-200/90'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => toggleSection(section.key)}
+          className="w-full px-3 py-2.5 flex items-center justify-between text-left cursor-pointer hover:bg-slate-50/70 rounded-xl"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <Icon className={`w-3.5 h-3.5 shrink-0 ${value.trim() ? 'text-[#6D28D9]' : 'text-slate-400'}`} />
+            <span className="text-[12.5px] font-semibold text-slate-800 truncate">{section.label}</span>
+          </span>
+          <span className="flex items-center gap-1.5 shrink-0">
+            {isMultiSelect && selectedItems.length > 0 ? (
+              <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-full bg-[#EDE9FE] text-[#6D28D9]">
+                {selectedItems.length}
+              </span>
+            ) : (
+              value.trim() && <span className="w-1.5 h-1.5 rounded-full bg-[#6D28D9]" />
+            )}
+            {isExpanded ? (
+              <Minus className="w-3.5 h-3.5 text-slate-500" />
+            ) : (
+              <Plus className="w-3.5 h-3.5 text-slate-500" />
+            )}
+          </span>
+        </button>
+
+        {isExpanded && (
+          <div className="px-3 pb-3 pt-1 border-t border-slate-100 space-y-2">
+            {isMultiSelect ? (
+              <>
+                {selectedItems.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {selectedItems.map((item) => (
+                      <span
+                        key={item}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#6D28D9] text-white"
+                      >
+                        <span className="truncate max-w-[165px]">{item}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleMultiOption(item)}
+                          className="hover:text-purple-200 cursor-pointer"
+                          aria-label={`Remove ${item}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={optionQuery[section.key] || ''}
+                    onChange={(e) =>
+                      setOptionQuery((prev) => ({ ...prev, [section.key]: e.target.value }))
+                    }
+                    placeholder={`Search ${section.label.toLowerCase()}...`}
+                    className="w-full h-8 pl-2.5 pr-7 text-[12px] bg-white border border-slate-300 rounded-md focus:outline-none focus:border-[#6D28D9] text-slate-800 placeholder:text-slate-400"
+                  />
+                  {optionQuery[section.key] && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOptionQuery((prev) => ({ ...prev, [section.key]: '' }))
+                      }
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      aria-label={`Clear ${section.label} search`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                  {multiOptions.length === 0 ? (
+                    <div className="text-[11.5px] text-slate-400 py-1 px-1">No options found</div>
+                  ) : (
+                    multiOptions.map((opt) => {
+                      const checked = selectedItems.some(
+                        (s) => s.toLowerCase() === opt.toLowerCase()
+                      );
+                      return (
+                        <label
+                          key={opt}
+                          className={`flex items-center gap-2 px-2 py-1 rounded-md text-[12px] cursor-pointer transition ${
+                            checked
+                              ? 'bg-purple-50 text-[#5B21B6] font-medium'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleMultiOption(opt)}
+                            className="checkbox checkbox-xs checkbox-primary rounded"
+                          />
+                          <span className="truncate">{opt}</span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={value}
+                    onChange={(e) => onColSearchChange?.(section.key, e.target.value)}
+                    placeholder={section.placeholder}
+                    className="w-full h-8 pl-2.5 pr-7 text-[12px] bg-white border border-slate-300 rounded-md focus:outline-none focus:border-[#6D28D9] text-slate-800 placeholder:text-slate-400"
+                  />
+                  {value && (
+                    <button
+                      type="button"
+                      onClick={() => onColSearchChange?.(section.key, '')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      aria-label={`Clear ${section.label}`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {(section.key === 'assignTo' || section.key === 'assignBy') && matchingUsers.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {matchingUsers.map((u) => {
+                      const active = value.trim().toLowerCase() === u.name.toLowerCase();
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => onColSearchChange?.(section.key, active ? '' : u.name)}
+                          className={`text-[11px] px-2 py-0.5 rounded-full border transition cursor-pointer truncate max-w-full ${
+                            active
+                              ? 'bg-[#6D28D9] text-white border-[#6D28D9]'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-purple-300 hover:text-[#6D28D9]'
+                          }`}
+                        >
+                          {u.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const companySections = FILTER_SECTIONS.filter((s) => s.group === 'Companies');
+  const workflowSections = FILTER_SECTIONS.filter((s) => s.group === 'Contacts & Workflow');
+
   return (
-    <Card className="w-full lg:w-[272px] p-4 shrink-0 self-start rounded-2xl border-slate-200/80 shadow-xs">
+    <Card className="w-full lg:w-[272px] p-4 shrink-0 self-start lg:sticky lg:top-4 lg:max-h-[calc(100vh-32px)] lg:overflow-y-auto rounded-2xl border-slate-200/80 bg-white/95 backdrop-blur-sm shadow-sm">
       {/* Header Row */}
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
@@ -135,7 +356,7 @@ export function FiltersPanel({
         <Input
           value={filterSearch}
           onChange={(e) => setFilterSearch(e.target.value)}
-          placeholder="Search filters or values"
+          placeholder="Search filters or table..."
           className="h-8.5 pl-8 pr-7 text-[12.5px] border-slate-300"
         />
         {filterSearch && (
@@ -158,21 +379,22 @@ export function FiltersPanel({
           className="inline-flex items-center gap-1.5 hover:underline cursor-pointer"
         >
           <CloudUpload className="w-3.5 h-3.5" />
-          <span>Upload List</span>
+          Upload List
         </button>
+
         <div className="relative">
           <button
             type="button"
             onClick={() => setShowSavedMenu((v) => !v)}
             className="inline-flex items-center gap-1 hover:underline cursor-pointer"
           >
-            <span>My Searches</span>
+            My Searches
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
           {showSavedMenu && (
-            <div className="absolute right-0 top-6 w-52 bg-white border border-slate-200 rounded-lg shadow-lg py-1.5 z-30">
+            <div className="absolute right-0 mt-1.5 w-52 bg-white border border-slate-200 rounded-md shadow-lg py-1 z-30 text-left">
               {savedSearches.length === 0 ? (
-                <div className="px-3 py-2 text-[11.5px] text-slate-400">No saved searches yet</div>
+                <div className="px-3 py-2 text-[11.5px] text-slate-500">No saved searches yet.</div>
               ) : (
                 savedSearches.map((s) => (
                   <button
@@ -182,7 +404,7 @@ export function FiltersPanel({
                       onLoadSearch?.(s);
                       setShowSavedMenu(false);
                     }}
-                    className="w-full text-left px-3 py-1.5 text-[12px] text-slate-700 hover:bg-[#EEF4FF] hover:text-[#0B5CFF] cursor-pointer truncate"
+                    className="w-full text-left px-3 py-1.5 text-[12px] text-slate-700 hover:bg-purple-50 hover:text-[#5B21B6] cursor-pointer"
                   >
                     {s.name}
                   </button>
@@ -193,286 +415,16 @@ export function FiltersPanel({
         </div>
       </div>
 
-      {/* Contacts Section */}
-      <div className="mb-4">
-        <h3 className="text-[13px] font-semibold text-slate-800 mb-2">Contacts</h3>
-        <div className="space-y-2">
-          {/* Likely to Engage Contacts */}
-          {matchesSearch('Likely to Engage Contacts') && (
-            <div className="border border-slate-200 rounded-lg p-2.5 bg-white">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[12.5px] font-medium text-slate-800 flex items-center gap-1.5">
-                  Likely to Engage Contacts
-                  <Flame className="w-3.5 h-3.5 text-[#E51A1E] fill-[#E51A1E]" />
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 relative">
-                {engagePills.map((pill) => (
-                  <Badge key={pill} variant="purple" className="py-1 px-2.5 rounded-full text-[12px] font-medium">
-                    {pill}
-                    <button
-                      type="button"
-                      onClick={() => onRemoveEngagePill(pill)}
-                      className="hover:text-slate-900 cursor-pointer"
-                      aria-label={`Remove ${pill}`}
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </Badge>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => onAddEngagePill(ENGAGE_SUGGESTIONS.find((s) => !engagePills.includes(s)) || 'By phone')}
-                  title="Add engagement channel"
-                  className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="w-full mt-2 flex flex-wrap gap-1.5">
-                {ENGAGE_SUGGESTIONS.filter((s) => !engagePills.includes(s)).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => onAddEngagePill(item)}
-                    className="text-[11px] px-2.5 py-0.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-purple-50 hover:border-purple-200 text-slate-600 cursor-pointer transition"
-                  >
-                    + {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Contact Name or Email */}
-          {matchesSearch('Contact Name or Email') && (
-            <div className="border border-slate-200 rounded-lg bg-white">
-              <button
-                type="button"
-                onClick={() => toggleSection('contactName')}
-                className="w-full px-3 py-2.5 flex items-center justify-between text-[12.5px] font-medium text-slate-800 hover:bg-slate-50/70 rounded-lg cursor-pointer"
-              >
-                <span>Contact Name or Email</span>
-                {expandedSection === 'contactName' ? (
-                  <Minus className="w-4 h-4 text-slate-500" />
-                ) : (
-                  <Plus className="w-4 h-4 text-slate-500" />
-                )}
-              </button>
-              {expandedSection === 'contactName' && (
-                <div className="px-3 pb-2.5">
-                  <Input
-                    value={contactFilter}
-                    onChange={(e) => onContactFilterChange(e.target.value)}
-                    placeholder="e.g. Sarah Jenkins"
-                    className="h-8 px-2.5 text-[12px]"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Current Role */}
-          {matchesSearch('Current Role') && (
-            <div className="border border-slate-200 rounded-lg p-2.5 bg-white">
-              <div className="text-[12.5px] font-medium text-slate-800 mb-2">Current Role</div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {rolePills.map((pill) => (
-                  <Badge key={pill} variant="purple" className="py-1 px-2.5 rounded-full text-[12px] font-medium">
-                    {pill}
-                    <button
-                      type="button"
-                      onClick={() => onRemoveRolePill(pill)}
-                      className="hover:text-slate-900 cursor-pointer"
-                      aria-label={`Remove ${pill}`}
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </Badge>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setShowRoleMenu((v) => !v)}
-                  title="Add role"
-                  className="p-1 text-slate-500 hover:text-slate-700 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              {showRoleMenu && (
-                <div className="mt-2 pt-1.5 border-t border-slate-100 flex flex-wrap gap-1">
-                  {ROLE_SUGGESTIONS.filter((r) => !rolePills.includes(r)).map((role) => (
-                    <button
-                      key={role}
-                      type="button"
-                      onClick={() => {
-                        onAddRolePill(role);
-                        setShowRoleMenu(false);
-                      }}
-                      className="btn btn-xs btn-ghost bg-slate-100 hover:bg-blue-50 text-slate-700 font-normal"
-                    >
-                      + {role}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Contact Info */}
-          {matchesSearch('Contact Info') && (
-            <div className="border border-slate-200 rounded-lg bg-white">
-              <button
-                type="button"
-                onClick={() => toggleSection('contactInfo')}
-                className="w-full px-3 py-2.5 flex items-center justify-between text-[12.5px] font-medium text-slate-800 hover:bg-slate-50/70 rounded-lg cursor-pointer"
-              >
-                <span>Contact Info</span>
-                {expandedSection === 'contactInfo' ? (
-                  <Minus className="w-4 h-4 text-slate-500" />
-                ) : (
-                  <Plus className="w-4 h-4 text-slate-500" />
-                )}
-              </button>
-              {expandedSection === 'contactInfo' && (
-                <div className="px-3 pb-2.5 space-y-2 text-[12px] text-slate-600">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <Checkbox
-                      checked={contactInfo.directPhone}
-                      onCheckedChange={(checked) =>
-                        onContactInfoChange({ ...contactInfo, directPhone: Boolean(checked) })
-                      }
-                    />
-                    <span>Direct Phone</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <Checkbox
-                      checked={contactInfo.verifiedEmail}
-                      onCheckedChange={(checked) =>
-                        onContactInfoChange({ ...contactInfo, verifiedEmail: Boolean(checked) })
-                      }
-                    />
-                    <span>Verified Email</span>
-                  </label>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Accuracy Score */}
-          {matchesSearch('Accuracy Score') && (
-            <div className="border border-slate-200 rounded-lg bg-white">
-              <button
-                type="button"
-                onClick={() => toggleSection('accuracy')}
-                className="w-full px-3 py-2.5 flex items-center justify-between text-[12.5px] font-medium text-slate-800 hover:bg-slate-50/70 rounded-lg cursor-pointer"
-              >
-                <span>Accuracy Score</span>
-                {expandedSection === 'accuracy' ? (
-                  <Minus className="w-4 h-4 text-slate-500" />
-                ) : (
-                  <Plus className="w-4 h-4 text-slate-500" />
-                )}
-              </button>
-              {expandedSection === 'accuracy' && (
-                <div className="px-3 pb-2.5 text-[12px] text-slate-600">
-                  <div className="flex justify-between mb-1">
-                    <span>Minimum score</span>
-                    <span className="font-semibold text-[#0B5CFF]">{minAccuracy}+</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="50"
-                    max="99"
-                    value={minAccuracy}
-                    onChange={(e) => onMinAccuracyChange(Number(e.target.value))}
-                    className="range range-xs range-primary w-full"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+      {/* Companies Section */}
+      <div className="text-[12.5px] font-semibold text-slate-900 mb-2">Companies</div>
+      <div className="space-y-2 mb-4">
+        {companySections.map(renderSection)}
       </div>
 
-      {/* Companies Section */}
-      <div>
-        <h3 className="text-[13px] font-semibold text-slate-800 mb-2">Companies</h3>
-        <div className="space-y-2">
-          {matchesSearch('Buyer Intent') && (
-            <div className="border border-slate-200 rounded-lg bg-white">
-              <button
-                type="button"
-                onClick={() => toggleSection('buyerIntent')}
-                className="w-full px-3 py-2.5 flex items-center justify-between text-[12.5px] font-medium text-slate-800 hover:bg-slate-50/70 rounded-lg cursor-pointer"
-              >
-                <span className="flex items-center gap-1.5">
-                  Buyer Intent
-                  <Zap className="w-3.5 h-3.5 text-[#E51A1E] fill-[#E51A1E]" />
-                </span>
-                <span className="flex items-center gap-2">
-                  <Badge variant="purple" className="text-[11px]">
-                    {intentPills.length > 0 ? `${intentPills.length} active` : 'Try for free'}
-                  </Badge>
-                  {expandedSection === 'buyerIntent' ? (
-                    <Minus className="w-4 h-4 text-slate-500" />
-                  ) : (
-                    <Plus className="w-4 h-4 text-slate-500" />
-                  )}
-                </span>
-              </button>
-              {expandedSection === 'buyerIntent' && (
-                <div className="px-3 pb-2.5 flex flex-wrap gap-1.5">
-                  {INTENT_SUGGESTIONS.map((topic) => {
-                    const active = intentPills.includes(topic);
-                    return (
-                      <button
-                        key={topic}
-                        type="button"
-                        onClick={() => onToggleIntentPill(topic)}
-                        className={`text-[11px] px-2 py-1 rounded-full border transition cursor-pointer ${
-                          active
-                            ? 'bg-[#DCE8FF] border-[#0B5CFF]/30 text-[#1E3A8A] font-medium'
-                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        {active ? '✓ ' : '+ '}
-                        {topic}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {matchesSearch('Company Name') && (
-            <div className="border border-slate-200 rounded-lg bg-white">
-              <button
-                type="button"
-                onClick={() => toggleSection('companyName')}
-                className="w-full px-3 py-2.5 flex items-center justify-between text-[12.5px] font-medium text-slate-800 hover:bg-slate-50/70 rounded-lg cursor-pointer"
-              >
-                <span>Company Name</span>
-                {expandedSection === 'companyName' ? (
-                  <Minus className="w-4 h-4 text-slate-500" />
-                ) : (
-                  <Plus className="w-4 h-4 text-slate-500" />
-                )}
-              </button>
-              {expandedSection === 'companyName' && (
-                <div className="px-3 pb-2.5">
-                  <Input
-                    value={companyFilter}
-                    onChange={(e) => onCompanyFilterChange(e.target.value)}
-                    placeholder="e.g. Ford, Cisco, Tesla"
-                    className="h-8 px-2.5 text-[12px]"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+      {/* Contacts & Workflow Section */}
+      <div className="text-[12.5px] font-semibold text-slate-900 mb-2">Contacts &amp; Workflow</div>
+      <div className="space-y-2">
+        {workflowSections.map(renderSection)}
       </div>
     </Card>
   );

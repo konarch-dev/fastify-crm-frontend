@@ -14,6 +14,10 @@ import {
   Rocket,
   ArrowRight,
   PlusCircle,
+  ShieldCheck,
+  KeyRound,
+  Users,
+  Target,
 } from 'lucide-react';
 
 export function Sidebar({ activeNav, onSelectNav, collapsed, onToggleCollapse, onUpgradeClick }) {
@@ -21,6 +25,7 @@ export function Sidebar({ activeNav, onSelectNav, collapsed, onToggleCollapse, o
 
   const navItems = [
     { id: 'account', label: 'Account', icon: Building2 },
+    { id: 'leads', label: 'Leads', icon: Target },
     { id: 'create-company', label: 'Create Company', icon: PlusCircle },
     {
       id: 'my-contacts',
@@ -34,6 +39,9 @@ export function Sidebar({ activeNav, onSelectNav, collapsed, onToggleCollapse, o
     { id: 'scheduled-emails', label: 'Scheduled Emails', icon: Send },
     { id: 'web-visits', label: 'Web Visits', icon: Globe },
     { id: 'crm-integrations', label: 'CRM Integrations', icon: Puzzle },
+    { id: 'users', label: 'Users', icon: Users },
+    { id: 'roles', label: 'Roles', icon: ShieldCheck },
+    { id: 'permissions', label: 'Permissions', icon: KeyRound },
   ];
 
   return (

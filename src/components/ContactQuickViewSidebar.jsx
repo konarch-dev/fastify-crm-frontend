@@ -29,7 +29,7 @@ export function ContactQuickViewSidebar({
   if (!contact) return null;
 
   return (
-    <Card className="w-full lg:w-[330px] shrink-0 self-start overflow-hidden flex flex-col rounded-2xl border-slate-200/80 shadow-xs">
+    <Card className="fixed right-4 top-20 bottom-16 w-[360px] max-w-[calc(100vw-2rem)] z-40 overflow-hidden flex flex-col rounded-2xl border-slate-200 bg-white shadow-2xl">
       {/* Header */}
       <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
         <span className="text-[15px] font-semibold text-slate-900">Overview</span>
@@ -54,7 +54,7 @@ export function ContactQuickViewSidebar({
       </div>
 
       {/* Body */}
-      <div className="p-4 space-y-4 text-[13px] overflow-y-auto max-h-[calc(100vh-180px)] custom-scrollbar">
+      <div className="p-4 space-y-4 text-[13px] overflow-y-auto flex-1 custom-scrollbar">
         {/* Contact Header */}
         <div className="flex items-start gap-3">
           <div className="relative shrink-0">

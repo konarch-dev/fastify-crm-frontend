@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MessageSquare, Building2, Users, Layers, TrendingUp, Plus } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { TopNavbar } from './components/TopNavbar';
@@ -9,11 +9,16 @@ import { QuickViewSidebar } from './components/QuickViewSidebar';
 import { ContactQuickViewSidebar } from './components/ContactQuickViewSidebar';
 import { CompanyProfilePage } from './components/CompanyProfilePage';
 import { DetailModal } from './components/DetailModal';
+import { PhoneDetailsModal } from './components/PhoneDetailsModal';
 import { SaveSearchModal, PricingModal, UploadListModal, CreateListModal, ProfileModal } from './components/AppModals';
 import { SecondaryViews } from './components/SecondaryViews';
 import { CreateCompanyContactPage } from './components/CreateCompanyContactPage';
 import { LandingPage } from './components/LandingPage';
 import { OrganizationWorkspaceView } from './components/OrganizationWorkspaceView';
+import { RolesPage } from './components/RolesPage';
+import { PermissionsPage } from './components/PermissionsPage';
+import { UsersPage } from './components/UsersPage';
+import { LeadsPage } from './components/LeadsPage';
 import { api } from './lib/api';
 import { COMPANIES, CONTACTS } from './data/mockData';
 
@@ -72,12 +77,15 @@ export default function App() {
   const [apiContactsTotal, setApiContactsTotal] = useState(null);
   const [hasApiCompanies, setHasApiCompanies] = useState(false);
   const [hasApiContacts, setHasApiContacts] = useState(false);
+  const [tableLoading, setTableLoading] = useState(false);
   const [geoLookups, setGeoLookups] = useState({
     countries: {},
     states: {},
     cities: {},
     industries: {},
   });
+  const [usersList, setUsersList] = useState([]);
+  const [dispositionOptions, setDispositionOptions] = useState([]);
   const [activeNav, setActiveNav] = useState('account');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
@@ -91,6 +99,8 @@ export default function App() {
   const [companyFilter, setCompanyFilter] = useState('');
   const [contactFilter, setContactFilter] = useState('');
   const [globalFilterSearch, setGlobalFilterSearch] = useState('');
+  const [colSearch, setColSearch] = useState({});
+  const enrichmentCacheRef = useRef({});
   const [contactInfo, setContactInfo] = useState({ directPhone: false, verifiedEmail: false });
   const [minAccuracy, setMinAccuracy] = useState(50);
   const [intentPills, setIntentPills] = useState([]);
@@ -117,6 +127,7 @@ export default function App() {
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showCreateListModal, setShowCreateListModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [phoneDetailsTarget, setPhoneDetailsTarget] = useState(null);
   const [customLists, setCustomLists] = useState([]);
   const [activeOrgId, setActiveOrgId] = useState(null);
   const [apiOrganizations, setApiOrganizations] = useState([]);
@@ -155,6 +166,7 @@ export default function App() {
         setShowUploadModal(false);
         setShowCreateListModal(false);
         setShowProfileModal(false);
+        setPhoneDetailsTarget(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -169,15 +181,10 @@ export default function App() {
   };
 
   const activeFilterCount =
-    engagePills.length +
-    rolePills.length +
-    intentPills.length +
-    (companyFilter.trim() ? 1 : 0) +
-    (contactFilter.trim() ? 1 : 0) +
+    Object.values(colSearch).filter((v) => String(v || '').trim()).length +
     (globalFilterSearch.trim() ? 1 : 0) +
-    (contactInfo.directPhone ? 1 : 0) +
-    (contactInfo.verifiedEmail ? 1 : 0) +
-    (minAccuracy > 50 ? 1 : 0);
+    (quickSearch.trim() ? 1 : 0) +
+    (aiPrompt.trim() ? 1 : 0);
 
   const isDefaultFilters =
     !quickSearch &&
@@ -253,6 +260,8 @@ export default function App() {
       const dir = sortDir === 'desc' ? -1 : 1;
       const getVal = (item) => {
         if (sortField === 'disposition') return item.disposition?.status || '';
+        if (sortField === 'companyPhone') return (item.companyPhones && item.companyPhones[0]) || item.hqPhone || '';
+        if (sortField === 'contacts') return (item.companyContacts && item.companyContacts[0]?.name) || '';
         return String(item[sortField] || '');
       };
       list = [...list].sort((a, b) => getVal(a).localeCompare(getVal(b)) * dir);
@@ -376,6 +385,7 @@ export default function App() {
     setCompanyFilter('');
     setContactFilter('');
     setGlobalFilterSearch('');
+    setColSearch({});
     setContactInfo({ directPhone: false, verifiedEmail: false });
     setMinAccuracy(50);
     setQuickSearch('');
@@ -484,32 +494,32 @@ export default function App() {
           setProfileCompany((prev) =>
             prev && prev.id === company.id
               ? {
-                  ...prev,
-                  hqPhone: primaryPhone || prev.hqPhone,
-                  hqAddress: addr?.address || prev.hqAddress,
-                  description: detail.description || prev.description,
-                  executives:
-                    clientsList.length > 0
-                      ? clientsList.map((cl, idx) => {
-                          const cName =
-                            cl.name ||
-                            cl.client_name ||
-                            [cl.first_name, cl.last_name].filter(Boolean).join(' ') ||
-                            `Contact ${idx + 1}`;
-                          return {
-                            id: String(cl.id ?? `cl-${idx}`),
-                            name: cName,
-                            title: cl.designation || cl.title || 'Contact',
-                            initials: cName
-                              .split(' ')
-                              .slice(0, 2)
-                              .map((w) => w[0])
-                              .join('')
-                              .toUpperCase(),
-                          };
-                        })
-                      : prev.executives,
-                }
+                ...prev,
+                hqPhone: primaryPhone || prev.hqPhone,
+                hqAddress: addr?.address || prev.hqAddress,
+                description: detail.description || prev.description,
+                executives:
+                  clientsList.length > 0
+                    ? clientsList.map((cl, idx) => {
+                      const cName =
+                        cl.name ||
+                        cl.client_name ||
+                        [cl.first_name, cl.last_name].filter(Boolean).join(' ') ||
+                        `Contact ${idx + 1}`;
+                      return {
+                        id: String(cl.id ?? `cl-${idx}`),
+                        name: cName,
+                        title: cl.designation || cl.title || 'Contact',
+                        initials: cName
+                          .split(' ')
+                          .slice(0, 2)
+                          .map((w) => w[0])
+                          .join('')
+                          .toUpperCase(),
+                      };
+                    })
+                    : prev.executives,
+              }
               : prev
           );
         }
@@ -522,13 +532,13 @@ export default function App() {
   const totalCompaniesCount = hasApiCompanies
     ? (apiCompaniesTotal ?? filteredCompanies.length)
     : isDefaultFilters
-    ? 70137
-    : filteredCompanies.length;
+      ? 70137
+      : filteredCompanies.length;
   const totalContactsCount = hasApiContacts
     ? (apiContactsTotal ?? filteredContacts.length)
     : isDefaultFilters
-    ? 4483500
-    : filteredContacts.length;
+      ? 4483500
+      : filteredContacts.length;
 
   const totalRevenueLabel = useMemo(() => {
     const sum = filteredCompanies.reduce(
@@ -577,11 +587,13 @@ export default function App() {
 
     const fetchGeography = async () => {
       try {
-        const [countriesRes, statesRes, citiesRes, industriesRes] = await Promise.all([
+        const [countriesRes, statesRes, citiesRes, industriesRes, usersRes, dispStatusRes] = await Promise.all([
           api.get('/geography/countries').catch(() => null),
           api.get('/geography/states').catch(() => null),
           api.get('/geography/cities', { params: { limit: 500 } }).catch(() => null),
           api.get('/geography/industries').catch(() => null),
+          api.get('/users/', { params: { limit: 200 } }).catch(() => null),
+          api.get('/dispositions/statuses').catch(() => null),
         ]);
         if (cancelled) return;
         setGeoLookups({
@@ -590,6 +602,32 @@ export default function App() {
           cities: toLookupMap(citiesRes),
           industries: toLookupMap(industriesRes),
         });
+        const rawUsers =
+          usersRes?.data?.data?.users ||
+          usersRes?.data?.users ||
+          usersRes?.data?.data ||
+          usersRes?.data ||
+          [];
+        if (Array.isArray(rawUsers)) {
+          setUsersList(
+            rawUsers
+              .map((u) => ({
+                id: u.id ?? u._id,
+                name: u.name || u.full_name || [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email || '',
+              }))
+              .filter((u) => u.id !== undefined && u.name)
+          );
+        }
+        const rawDispStatuses =
+          dispStatusRes?.data?.data ||
+          dispStatusRes?.data?.statuses ||
+          dispStatusRes?.data ||
+          [];
+        if (Array.isArray(rawDispStatuses)) {
+          setDispositionOptions(
+            [...new Set(rawDispStatuses.map((s) => (typeof s === 'string' ? s : s?.name)).filter(Boolean))]
+          );
+        }
       } catch {
         // ignore geography lookup errors
       }
@@ -604,6 +642,8 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
 
     const cleanGeo = (text) => {
       if (!text) return '';
@@ -631,14 +671,96 @@ export default function App() {
       const id = val.id ?? val._id ?? val.city_id ?? val.state_id ?? val.country_id;
       return cleanGeo(
         val.name ||
-          val.city_name ||
-          val.state_name ||
-          val.country_name ||
-          val.label ||
-          val.title ||
-          val.code ||
-          (id !== undefined ? lookupMap[String(id)] || '' : '')
+        val.city_name ||
+        val.state_name ||
+        val.country_name ||
+        val.label ||
+        val.title ||
+        val.code ||
+        (id !== undefined ? lookupMap[String(id)] || '' : '')
       );
+    };
+
+    const groupClientContacts = (clientsList, accountEmails = []) => {
+      const groupedContactsMap = new Map();
+      const emailPool = Array.isArray(accountEmails) ? accountEmails : [];
+
+      (Array.isArray(clientsList) ? clientsList : []).forEach((cl, cIdx) => {
+        const cName =
+          cleanGeo(
+            cl.name ||
+            cl.client_name ||
+            cl.contact_name ||
+            cl.full_name ||
+            [cl.first_name || cl.fname, cl.last_name || cl.lname].filter(Boolean).join(' ')
+          ) || `Contact ${cIdx + 1}`;
+        const cTitle = cleanGeo(cl.designation || cl.job_title || cl.title || cl.role) || '';
+        const groupKey = cl.id ? `id:${cl.id}` : `nt:${cName.toLowerCase()}|${cTitle.toLowerCase()}`;
+
+        const rawPhones = [];
+        if (cl.phone) rawPhones.push(cl.phone);
+        if (cl.direct_phone) rawPhones.push(cl.direct_phone);
+        if (cl.mobile) rawPhones.push(cl.mobile);
+        if (cl.mobile_phone) rawPhones.push(cl.mobile_phone);
+        if (Array.isArray(cl.phones)) {
+          cl.phones.forEach((p) => {
+            const val = typeof p === 'string' ? p : p?.phone || p?.number || p?.phone_number;
+            if (val) rawPhones.push(val);
+          });
+        }
+        if (Array.isArray(cl.client_phones)) {
+          cl.client_phones.forEach((p) => {
+            const val = typeof p === 'string' ? p : p?.phone || p?.number || p?.phone_number;
+            if (val) rawPhones.push(val);
+          });
+        }
+        const cleanedPhones = rawPhones.map((p) => cleanGeo(p)).filter(Boolean);
+
+        const rawEmails = [];
+        if (cl.email) rawEmails.push(cl.email);
+        if (cl.email_address) rawEmails.push(cl.email_address);
+        if (cl.business_email) rawEmails.push(cl.business_email);
+        if (cl.work_email) rawEmails.push(cl.work_email);
+        [cl.emails, cl.client_emails, cl.contact_emails].forEach((arr) => {
+          if (Array.isArray(arr)) {
+            arr.forEach((e) => {
+              const val =
+                typeof e === 'string'
+                  ? e
+                  : e?.mail || e?.email || e?.email_address || e?.address || e?.value;
+              if (val) rawEmails.push(val);
+            });
+          }
+        });
+        if (cl.id !== undefined && cl.id !== null) {
+          emailPool.forEach((e) => {
+            const eClientId = e?.clients_id ?? e?.client_id ?? e?.clientId;
+            if (eClientId !== undefined && String(eClientId) === String(cl.id)) {
+              const val =
+                typeof e === 'string'
+                  ? e
+                  : e?.mail || e?.email || e?.email_address || e?.address || e?.value;
+              if (val) rawEmails.push(val);
+            }
+          });
+        }
+        const cleanedEmails = rawEmails.map((e) => cleanGeo(e)).filter(Boolean);
+
+        if (groupedContactsMap.has(groupKey)) {
+          const existing = groupedContactsMap.get(groupKey);
+          existing.phones = [...new Set([...existing.phones, ...cleanedPhones])];
+          existing.emails = [...new Set([...existing.emails, ...cleanedEmails])];
+        } else {
+          groupedContactsMap.set(groupKey, {
+            id: String(cl.id ?? `cl-${cIdx}`),
+            name: cName,
+            title: cTitle,
+            phones: [...new Set(cleanedPhones)],
+            emails: [...new Set(cleanedEmails)],
+          });
+        }
+      });
+      return Array.from(groupedContactsMap.values());
     };
 
     const mapAccountToCompany = (a, idx) => {
@@ -656,11 +778,28 @@ export default function App() {
         [city, state, country].filter(Boolean).join(', ') ||
         extractGeo(a.location) ||
         '';
-      const primaryEmail =
-        Array.isArray(a.emails) && a.emails.length > 0 ? a.emails[0]?.email || a.emails[0] : a.email;
-      const primaryPhone =
-        Array.isArray(a.phones) && a.phones.length > 0 ? a.phones[0]?.phone || a.phones[0] : a.phone;
-      const clientsList = Array.isArray(a.clients) ? a.clients : [];
+      const rawCompanyEmails = Array.isArray(a.emails)
+        ? a.emails
+          .map((e) => (typeof e === 'string' ? e : e?.mail || e?.email || e?.email_address || e?.address))
+          .filter(Boolean)
+        : [];
+      if (a.email || a.mail) rawCompanyEmails.unshift(a.email || a.mail);
+      const companyEmails = [...new Set(rawCompanyEmails.map((e) => cleanGeo(e)).filter(Boolean))];
+      const primaryEmail = companyEmails[0] || '';
+
+      const rawCompanyPhones = Array.isArray(a.phones)
+        ? a.phones.map((p) => (typeof p === 'string' ? p : p?.phone || p?.number || p?.phone_number)).filter(Boolean)
+        : [];
+      if (a.phone) rawCompanyPhones.unshift(a.phone);
+      const companyPhones = [...new Set(rawCompanyPhones.map((p) => cleanGeo(p)).filter(Boolean))];
+      const primaryPhone = companyPhones[0] || '';
+
+      const clientsList = Array.isArray(a.clients)
+        ? a.clients
+        : Array.isArray(a.contacts)
+          ? a.contacts
+          : [];
+      const companyContacts = groupClientContacts(clientsList);
       const firstAssign =
         Array.isArray(a.assignments) && a.assignments.length > 0 ? a.assignments[0] : null;
       const latestDisp =
@@ -669,12 +808,12 @@ export default function App() {
         (Array.isArray(a.dispositions) && a.dispositions.length > 0 ? a.dispositions[0] : null);
 
       const assignToName =
-        extractGeo(a.assigned_to || a.assign_to_user || a.assign_to_name) ||
-        extractGeo(firstAssign?.assigned_to || firstAssign?.user || firstAssign?.assignedTo) ||
+        extractGeo(a.assignee || a.assigned_to || a.assign_to_user || a.assign_to_name, usersMap) ||
+        extractGeo(firstAssign?.assigned_to || firstAssign?.user || firstAssign?.assignedTo, usersMap) ||
         '';
       const assignByName =
-        extractGeo(a.assigner || a.assigned_by || a.assign_by_user || a.assign_by_name) ||
-        extractGeo(firstAssign?.assigner || firstAssign?.assigned_by || firstAssign?.assignedBy) ||
+        extractGeo(a.assigner || a.assigned_by || a.assign_by_user || a.assign_by_name, usersMap) ||
+        extractGeo(firstAssign?.assigner || firstAssign?.assigned_by || firstAssign?.assignedBy, usersMap) ||
         '';
 
       const dispStatus =
@@ -692,23 +831,38 @@ export default function App() {
       const dispDateRaw = latestDisp?.created_at || latestDisp?.updated_at || latestDisp?.date || '';
       const dispDate = dispDateRaw
         ? new Date(dispDateRaw).toLocaleString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-            hour: 'numeric',
-            minute: '2-digit',
-          })
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        })
         : '';
 
+      const rawFaxFromPhones = Array.isArray(a.phones)
+        ? a.phones
+            .filter((p) => typeof p === 'object' && String(p?.type || p?.label || '').toLowerCase().includes('fax'))
+            .map((p) => p?.phone || p?.number || p?.phone_number)
+            .filter(Boolean)
+        : [];
+      const faxVal = cleanGeo(a.fax || a.fax_number || a.faxNo || rawFaxFromPhones[0] || '');
+
       return {
-        id: String(a.id ?? a._id ?? `acc-${idx}`),
-        rawId: a.id ?? a._id,
+        id: String(a.company_id ?? a.account_id ?? a.id ?? a._id ?? `acc-${idx}`),
+        rawId: a.company_id ?? a.account_id ?? a.id ?? a._id,
         name: a.company_name || a.name || 'Company',
         website: a.website || a.domain || '',
         location: locationStr,
         hqAddress: addr?.address || addr?.street || a.address || locationStr,
-        hqPhone: primaryPhone || '(—)',
-        fax: a.fax || a.fax_number || '',
+        hqPhone: primaryPhone || '',
+        companyPhones,
+        companyEmails,
+        companyContacts,
+        hasInlineDetail:
+          !String(a.company_name || a.name || '').startsWith('Company #') &&
+          (Array.isArray(a.phones) || Array.isArray(a.clients)),
+        hasInlineDisp: Array.isArray(a.dispositions) || Boolean(dispStatus),
+        fax: faxVal,
         source: extractGeo(a.source || a.lead_source || a.data_source),
         assignTo: assignToName,
         assignBy: assignByName,
@@ -730,8 +884,8 @@ export default function App() {
         yearFounded: a.year_founded || 2010,
         ticker: a.ticker || '—',
         description:
-          a.description ||
-          `${a.company_name || a.name} (${locationStr})${primaryEmail ? ` • ${primaryEmail}` : ''}.`,
+          cleanGeo(a.description) ||
+          [a.company_name || a.name, locationStr, primaryEmail].filter(Boolean).join(' • '),
         managementLevels: {
           topContacts: clientsList.length || 120,
           nonManager: 80,
@@ -764,11 +918,11 @@ export default function App() {
 
     const mapClientToContact = (cl, idx) => {
       const emailList = Array.isArray(cl.emails)
-        ? cl.emails.map((e) => (typeof e === 'string' ? e : e?.email)).filter(Boolean)
+        ? cl.emails.map((e) => (typeof e === 'string' ? e : e?.mail || e?.email || e?.email_address)).filter(Boolean)
         : Array.isArray(cl.client_emails)
-        ? cl.client_emails.map((e) => (typeof e === 'string' ? e : e?.email)).filter(Boolean)
-        : [];
-      const email = cleanGeo(cl.email) || emailList[0] || '';
+          ? cl.client_emails.map((e) => (typeof e === 'string' ? e : e?.mail || e?.email || e?.email_address)).filter(Boolean)
+          : [];
+      const email = cleanGeo(cl.mail || cl.email) || emailList[0] || '';
 
       const firstLast = [cl.first_name || cl.fname, cl.middle_name, cl.last_name || cl.lname]
         .filter(Boolean)
@@ -776,12 +930,12 @@ export default function App() {
       const fullName =
         cleanGeo(
           cl.name ||
-            cl.client_name ||
-            cl.contact_name ||
-            cl.full_name ||
-            cl.person_name ||
-            firstLast ||
-            cl.username
+          cl.client_name ||
+          cl.contact_name ||
+          cl.full_name ||
+          cl.person_name ||
+          firstLast ||
+          cl.username
         ) ||
         (email ? email.split('@')[0] : '') ||
         `Contact ${idx + 1}`;
@@ -795,8 +949,8 @@ export default function App() {
       const phoneList = Array.isArray(cl.phones)
         ? cl.phones.map((p) => (typeof p === 'string' ? p : p?.phone || p?.number)).filter(Boolean)
         : Array.isArray(cl.client_phones)
-        ? cl.client_phones.map((p) => (typeof p === 'string' ? p : p?.phone || p?.number)).filter(Boolean)
-        : [];
+          ? cl.client_phones.map((p) => (typeof p === 'string' ? p : p?.phone || p?.number)).filter(Boolean)
+          : [];
       const phone = cleanGeo(cl.phone || cl.direct_phone) || phoneList[0] || '';
       const mobile = cleanGeo(cl.mobile || cl.mobile_phone) || phoneList[1] || phone;
 
@@ -841,33 +995,81 @@ export default function App() {
       };
     };
 
-    const serverSearch = (quickSearch || companyFilter || globalFilterSearch || aiPrompt).trim();
+    const colQueryParts = Object.values(colSearch)
+      .map((v) => String(v || '').trim())
+      .filter(Boolean);
+    const primaryColQuery = (
+      colSearch.contacts ||
+      colSearch.name ||
+      colSearch.companyPhone ||
+      colSearch.fax ||
+      colSearch.website ||
+      colSearch.location ||
+      colQueryParts[0] ||
+      ''
+    ).trim();
+    const unifiedSearchQuery = (
+      quickSearch ||
+      companyFilter ||
+      globalFilterSearch ||
+      aiPrompt ||
+      primaryColQuery
+    ).trim();
+    const assignToQuery = (colSearch.assignTo || '').trim();
+    let matchedAssignToUsers = assignToQuery
+      ? usersList.filter((u) => u.name.toLowerCase().includes(assignToQuery.toLowerCase()))
+      : [];
+    let matchedAssignToUser = matchedAssignToUsers[0] || null;
+    const usersMap = usersList.reduce((acc, u) => {
+      if (u.id !== undefined && u.name) acc[String(u.id)] = u.name;
+      return acc;
+    }, {});
+
+    const nameOnlyQuery = (colSearch.name || '').trim();
+    const industryOnlyQuery = (colSearch.industry || '').trim();
+    const faxColQuery = (colSearch.fax || '').trim();
+    const isDirectAccountFilter =
+      !assignToQuery &&
+      Boolean(nameOnlyQuery || industryOnlyQuery) &&
+      colQueryParts.length <= (nameOnlyQuery ? 1 : 0) + (industryOnlyQuery ? 1 : 0);
 
     const fetchAccountsAndClients = async () => {
+      setTableLoading(true);
       try {
         const pageSize = 20;
-        const [accRes, clientsRes] = await Promise.all([
-          api
-            .get('/accounts/', {
-              params: {
-                page: currentPage,
-                limit: pageSize,
-                ...(serverSearch ? { search: serverSearch } : {}),
-              },
-            })
-            .catch(() => null),
-          api
-            .get('/accounts/clients', {
-              params: {
-                page: currentPage,
-                limit: pageSize,
-                ...(serverSearch ? { search: serverSearch } : {}),
-              },
-            })
-            .catch(() => null),
-        ]);
+        const searchLimit = faxColQuery ? 30 : pageSize;
 
-        if (cancelled) return;
+        // If Assign To is typed and not found in cached usersList, query /api/users/?search=...
+        if (assignToQuery && matchedAssignToUsers.length === 0) {
+          const userSearchRes = await api
+            .get('/users/', { signal, params: { search: assignToQuery, limit: 20 } })
+            .catch(() => null);
+          if (cancelled) return;
+          const foundUsers =
+            userSearchRes?.data?.data?.users ||
+            userSearchRes?.data?.users ||
+            userSearchRes?.data?.data ||
+            userSearchRes?.data ||
+            [];
+          if (Array.isArray(foundUsers) && foundUsers.length > 0) {
+            matchedAssignToUsers = foundUsers
+              .map((u) => ({
+                id: u.id ?? u._id,
+                name:
+                  u.name ||
+                  u.full_name ||
+                  [u.first_name, u.last_name].filter(Boolean).join(' ') ||
+                  u.username ||
+                  u.email ||
+                  '',
+              }))
+              .filter((u) => u.id !== undefined && u.name);
+            matchedAssignToUsers.forEach((u) => {
+              usersMap[String(u.id)] = u.name;
+            });
+            matchedAssignToUser = matchedAssignToUsers[0] || null;
+          }
+        }
 
         const extractTotal = (res, fallbackLen) => {
           const d = res?.data;
@@ -889,62 +1091,551 @@ export default function App() {
           return fallbackLen;
         };
 
-        const rawAccounts =
-          accRes?.data?.data?.accounts ||
-          accRes?.data?.accounts ||
-          accRes?.data?.data ||
-          accRes?.data ||
-          [];
+    const colFilterParams = {};
+    if ((colSearch.name || '').trim()) colFilterParams.name = colSearch.name.trim();
+    if ((colSearch.industry || '').trim()) colFilterParams.industry = colSearch.industry.trim();
+    if ((colSearch.location || '').trim()) colFilterParams.location = colSearch.location.trim();
+    if ((colSearch.website || '').trim()) colFilterParams.website = colSearch.website.trim();
+    if ((colSearch.fax || '').trim()) colFilterParams.fax = colSearch.fax.trim();
+    if ((colSearch.assignTo || '').trim()) colFilterParams.assign_to_name = colSearch.assignTo.trim();
+    if ((colSearch.assignBy || '').trim()) colFilterParams.assign_by_name = colSearch.assignBy.trim();
+    if ((colSearch.companyPhone || '').trim()) colFilterParams.company_phone = colSearch.companyPhone.trim();
+    if ((colSearch.contacts || '').trim()) colFilterParams.contact = colSearch.contacts.trim();
+    if ((colSearch.disposition || '').trim()) colFilterParams.disposition = colSearch.disposition.trim();
+
+    const hasBackendColFilters = Object.keys(colFilterParams).length > 0;
+    const globalTextSearch = (
+      quickSearch ||
+      companyFilter ||
+      globalFilterSearch ||
+      aiPrompt ||
+      ''
+    ).trim();
+
+    let clientsRes = null;
+    let accRes = await (
+      globalTextSearch
+        ? api
+            .get('/accounts/search', {
+              signal,
+              params: {
+                q: globalTextSearch.slice(0, 200),
+                page: currentPage,
+                limit: pageSize,
+              },
+            })
+            .catch(() => null)
+        : hasBackendColFilters
+        ? api
+            .get('/accounts/', {
+              signal,
+              params: {
+                page: currentPage,
+                limit: pageSize,
+                ...colFilterParams,
+              },
+            })
+            .catch(() => null)
+        : api
+            .get('/accounts/', {
+              signal,
+              params: {
+                page: currentPage,
+                limit: pageSize,
+              },
+            })
+            .catch(() => null)
+    );
+
+    if (cancelled) return;
+
+    // If /api/accounts/search failed, fallback to /api/accounts/?search=...
+    if (globalTextSearch && !accRes) {
+      accRes = await api
+        .get('/accounts/', {
+          signal,
+          params: {
+            page: currentPage,
+            limit: pageSize,
+            search: globalTextSearch.slice(0, 200),
+            ...colFilterParams,
+          },
+        })
+        .catch(() => null);
+      if (cancelled) return;
+    }
+
+        const extractRawAccountsFromRes = (res) => {
+          const body = res?.data?.data || res?.data;
+          if (
+            unifiedSearchQuery &&
+            body &&
+            typeof body === 'object' &&
+            !Array.isArray(body) &&
+            (Array.isArray(body.accounts) ||
+              Array.isArray(body.companies) ||
+              Array.isArray(body.company_contacts) ||
+              Array.isArray(body.client_contacts) ||
+              Array.isArray(body.company_phones) ||
+              Array.isArray(body.phones))
+          ) {
+            const merged = [
+              ...(Array.isArray(body.accounts) ? body.accounts : []),
+              ...(Array.isArray(body.companies) ? body.companies : []),
+            ];
+            const extraCompanyIds = [
+              ...(Array.isArray(body.company_contacts) ? body.company_contacts : []),
+              ...(Array.isArray(body.client_contacts) ? body.client_contacts : []),
+              ...(Array.isArray(body.company_phones) ? body.company_phones : []),
+              ...(Array.isArray(body.phones) ? body.phones : []),
+            ]
+              .map((item) => item?.company_id ?? item?.account_id ?? item?.companyId ?? item?.company?.id)
+              .filter((id) => id !== undefined && id !== null);
+            const existingIds = new Set(merged.map((m) => String(m.id ?? m._id)));
+            extraCompanyIds.forEach((cid) => {
+              if (!existingIds.has(String(cid))) {
+                existingIds.add(String(cid));
+                merged.push({ id: cid, company_name: `Company #${cid}` });
+              }
+            });
+            return merged;
+          }
+          return (
+            res?.data?.data?.accounts ||
+            res?.data?.accounts ||
+            res?.data?.data?.results ||
+            res?.data?.results ||
+            res?.data?.data?.items ||
+            res?.data?.items ||
+            res?.data?.data ||
+            res?.data ||
+            []
+          );
+        };
+
+        let rawAccounts = extractRawAccountsFromRes(accRes);
+
+        // If Assign To matched multiple users and the first had 0 accounts, try the remaining matched users
+        if (
+          matchedAssignToUsers.length > 1 &&
+          (!Array.isArray(rawAccounts) || rawAccounts.length === 0)
+        ) {
+          for (const extraUser of matchedAssignToUsers.slice(1, 5)) {
+            const extraRes = await api
+              .get('/accounts/', {
+                params: {
+                  page: currentPage,
+                  limit: pageSize,
+                  assign_to: extraUser.id,
+                  ...(nameOnlyQuery ? { search: nameOnlyQuery } : {}),
+                  ...(industryOnlyQuery ? { industry: industryOnlyQuery } : {}),
+                },
+              })
+              .catch(() => null);
+            if (cancelled) return;
+            const extraList = extractRawAccountsFromRes(extraRes);
+            if (Array.isArray(extraList) && extraList.length > 0) {
+              accRes = extraRes;
+              rawAccounts = extraList;
+              matchedAssignToUser = extraUser;
+              break;
+            }
+          }
+        }
+
+        // If /api/accounts/search returned 0 results (or fax search needs /accounts/?search=...),
+        // fallback to /api/accounts/?search=... (and digit-only query for phone/fax)
+        const companyPhoneQ = (colSearch.companyPhone || '').trim();
+        const faxHasDirectMatch =
+          faxColQuery &&
+          Array.isArray(rawAccounts) &&
+          rawAccounts.some((a) => {
+            const f = String(a?.fax || a?.fax_number || a?.faxNo || '').toLowerCase();
+            const qLower = faxColQuery.toLowerCase();
+            const qDigits = faxColQuery.replace(/\D/g, '');
+            return f.includes(qLower) || (qDigits.length >= 2 && f.replace(/\D/g, '').includes(qDigits));
+          });
+
+        if (
+          !(hasBackendColFilters && accRes) &&
+          unifiedSearchQuery &&
+          !matchedAssignToUser &&
+          !isDirectAccountFilter &&
+          ((!Array.isArray(rawAccounts) || rawAccounts.length === 0) || (faxColQuery && !faxHasDirectMatch))
+        ) {
+          const fallbackQueries = [unifiedSearchQuery.slice(0, 200)];
+          const phoneDigits = companyPhoneQ.replace(/\D/g, '');
+          const faxDigits = faxColQuery.replace(/\D/g, '');
+          if (phoneDigits.length >= 3 && phoneDigits !== unifiedSearchQuery) {
+            fallbackQueries.push(phoneDigits);
+          }
+          if (faxDigits.length >= 2 && faxDigits !== unifiedSearchQuery) {
+            fallbackQueries.push(faxDigits);
+          }
+          for (const fq of fallbackQueries) {
+            const fbRes = await api
+              .get('/accounts/', {
+                params: {
+                  page: currentPage,
+                  limit: searchLimit,
+                  search: fq,
+                },
+              })
+              .catch(() => null);
+            if (cancelled) return;
+            const fbList = extractRawAccountsFromRes(fbRes);
+            if (Array.isArray(fbList) && fbList.length > 0) {
+              if (!Array.isArray(rawAccounts) || rawAccounts.length === 0) {
+                accRes = fbRes;
+                rawAccounts = fbList;
+              } else {
+                const seenIds = new Set(rawAccounts.map((r) => String(r.company_id ?? r.account_id ?? r.id ?? r._id)));
+                fbList.forEach((item) => {
+                  const key = String(item.company_id ?? item.account_id ?? item.id ?? item._id);
+                  if (!seenIds.has(key)) {
+                    seenIds.add(key);
+                    rawAccounts.push(item);
+                  }
+                });
+              }
+              break;
+            }
+          }
+
+          // Last-resort 1-request scan for fax if list endpoint returns fax on objects
+          if (faxColQuery) {
+            const qLower = faxColQuery.toLowerCase();
+            const qDigits = faxColQuery.replace(/\D/g, '');
+            const alreadyMatchedFax = (Array.isArray(rawAccounts) ? rawAccounts : []).some((a) => {
+              const f = String(a?.fax || a?.fax_number || a?.faxNo || '').toLowerCase();
+              return f.includes(qLower) || (qDigits.length >= 2 && f.replace(/\D/g, '').includes(qDigits));
+            });
+            if (!alreadyMatchedFax) {
+              const scanRes = await api
+                .get('/accounts/', { params: { page: 1, limit: 200 } })
+                .catch(() => null);
+              if (cancelled) return;
+              const scanList = extractRawAccountsFromRes(scanRes);
+              if (Array.isArray(scanList) && scanList.length > 0) {
+                const faxMatches = scanList.filter((a) => {
+                  const f = String(a?.fax || a?.fax_number || a?.faxNo || '').toLowerCase();
+                  return f.includes(qLower) || (qDigits.length >= 2 && f.replace(/\D/g, '').includes(qDigits));
+                });
+                if (faxMatches.length > 0) {
+                  accRes = scanRes;
+                  rawAccounts = faxMatches;
+                }
+              }
+            }
+          }
+        }
+
+        // When searching in Contacts column, always query /accounts/clients (including first/last name tokens)
+        // so company-name matches don't hide contact matches, and full-name queries match split first/last columns.
+        const contactsColQ = (colSearch.contacts || '').trim();
+        let clientsTotalOverride = null;
+        if (contactsColQ && !(hasBackendColFilters && accRes)) {
+          const contactTokens = contactsColQ.split(/\s+/).filter(Boolean);
+          clientsRes = await api
+            .get('/accounts/clients', {
+              signal,
+              params: {
+                page: currentPage,
+                limit: pageSize,
+                search: contactsColQ,
+              },
+            })
+            .catch(() => null);
+          if (cancelled) return;
+
+          let cList =
+            clientsRes?.data?.data?.clients ||
+            clientsRes?.data?.clients ||
+            clientsRes?.data?.data ||
+            clientsRes?.data ||
+            [];
+
+          // If multi-word name (e.g. "First Last") returned 0 results, query by last token then first token
+          if ((!Array.isArray(cList) || cList.length === 0) && contactTokens.length > 1) {
+            for (const tok of [contactTokens[contactTokens.length - 1], contactTokens[0]]) {
+              const tokRes = await api
+                .get('/accounts/clients', {
+                  signal,
+                  params: {
+                    page: currentPage,
+                    limit: pageSize,
+                    search: tok,
+                  },
+                })
+                .catch(() => null);
+              if (cancelled) return;
+              const tokList =
+                tokRes?.data?.data?.clients ||
+                tokRes?.data?.clients ||
+                tokRes?.data?.data ||
+                tokRes?.data ||
+                [];
+              if (Array.isArray(tokList) && tokList.length > 0) {
+                clientsRes = tokRes;
+                cList = tokList;
+                break;
+              }
+            }
+          }
+
+          if (Array.isArray(cList) && cList.length > 0) {
+            const seenCompIds = new Set(
+              (Array.isArray(rawAccounts) ? rawAccounts : []).map((r) =>
+                String(r.company_id ?? r.account_id ?? r.id ?? r._id)
+              )
+            );
+            const clientCompRows = cList
+              .map((cl) => cl.company_id ?? cl.account_id ?? cl.companyId ?? cl.company?.id)
+              .filter((cid) => {
+                if (cid === undefined || cid === null) return false;
+                const key = String(cid);
+                if (seenCompIds.has(key)) return false;
+                seenCompIds.add(key);
+                return true;
+              })
+              .map((cid) => ({ id: cid, company_name: `Company #${cid}` }));
+
+            if (!Array.isArray(rawAccounts) || rawAccounts.length === 0) {
+              rawAccounts = clientCompRows;
+              clientsTotalOverride = extractTotal(clientsRes, rawAccounts.length);
+            } else if (clientCompRows.length > 0) {
+              rawAccounts = [...clientCompRows, ...rawAccounts];
+            }
+          }
+        }
+
         if (accRes && Array.isArray(rawAccounts)) {
           setHasApiCompanies(true);
-          const mappedCompanies = rawAccounts.map(mapAccountToCompany);
+          const cache = enrichmentCacheRef.current;
+          const mappedCompanies = rawAccounts.map(mapAccountToCompany).map((comp) => {
+            const cached = comp.rawId ? cache[String(comp.rawId)] : null;
+            if (!cached) return comp;
+            return {
+              ...comp,
+              name: cached.name || comp.name,
+              industry: cached.industry || comp.industry,
+              location: cached.location || comp.location,
+              website: cached.website || comp.website,
+              source: cached.source || comp.source,
+              assignTo: cached.assignTo || comp.assignTo,
+              assignBy: cached.assignBy || comp.assignBy,
+              companyPhones: cached.companyPhones || comp.companyPhones,
+              hqPhone: cached.companyPhones?.[0] || comp.hqPhone,
+              companyContacts: cached.companyContacts || comp.companyContacts,
+              disposition: cached.disposition || comp.disposition,
+              fax: cached.fax || comp.fax,
+            };
+          });
           setCompanies(mappedCompanies);
-          setApiCompaniesTotal(extractTotal(accRes, rawAccounts.length));
+          setApiCompaniesTotal(
+            clientsTotalOverride !== null
+              ? clientsTotalOverride
+              : extractTotal(accRes, rawAccounts.length)
+          );
 
-          // Fetch /api/accounts/{id}/assignments for visible companies
-          Promise.all(
-            mappedCompanies
-              .filter((c) => c.rawId)
-              .map(async (c) => {
-                try {
-                  const assignRes = await api.get(`/accounts/${c.rawId}/assignments`);
+          // Fetch /api/accounts/{id}, /assignments & /latest-disposition only for rows missing inline data
+          const uncachedCompanies = mappedCompanies.filter(
+            (c) =>
+              c.rawId &&
+              !cache[String(c.rawId)] &&
+              (!c.hasInlineDetail || !c.hasInlineDisp || (!c.assignTo && !c.assignBy))
+          );
+          const enrichResults = await Promise.all(
+            uncachedCompanies.map(async (c) => {
+                const needAssign = !c.hasInlineDetail && (!c.assignTo || !c.assignBy);
+                const needDetail = !c.hasInlineDetail;
+                const needDisp = !c.hasInlineDisp && !c.disposition;
+                const [assignRes, detailRes, dispRes] = await Promise.all([
+                  needAssign ? api.get(`/accounts/${c.rawId}/assignments`, { signal }).catch(() => null) : Promise.resolve(null),
+                  needDetail ? api.get(`/accounts/${c.rawId}`, { signal }).catch(() => null) : Promise.resolve(null),
+                  needDisp ? api.get(`/accounts/${c.rawId}/latest-disposition`, { signal }).catch(() => null) : Promise.resolve(null),
+                ]);
+
+                let assignTo = '';
+                let assignBy = '';
+                if (assignRes) {
                   const payload =
                     assignRes?.data?.data?.assignments ||
                     assignRes?.data?.assignments ||
                     assignRes?.data?.data ||
                     assignRes?.data;
                   const first = Array.isArray(payload) ? payload[0] : payload;
-                  if (!first || typeof first !== 'object') return null;
-
-                  const assignTo =
-                    extractGeo(
-                      first.assigned_to_user ||
+                  if (first && typeof first === 'object') {
+                    assignTo =
+                      extractGeo(
+                        first.assigned_to_user ||
                         first.assigned_to ||
                         first.assign_to_user ||
                         first.user ||
                         first.assignedTo ||
-                        first.assign_to_name
-                    ) || '';
-                  const assignBy =
-                    extractGeo(
-                      first.assigner ||
+                        first.assign_to_name,
+                        usersMap
+                      ) || '';
+                    assignBy =
+                      extractGeo(
+                        first.assigner ||
                         first.assigned_by_user ||
                         first.assigned_by ||
                         first.assign_by_user ||
                         first.assignedBy ||
-                        first.assign_by_name
-                    ) || '';
-
-                  return { id: c.id, assignTo, assignBy };
-                } catch {
-                  return null;
+                        first.assign_by_name,
+                        usersMap
+                      ) || '';
+                  }
                 }
+                if (!assignTo && matchedAssignToUser) {
+                  assignTo = matchedAssignToUser.name;
+                }
+
+                let detailPhones = null;
+                let detailContacts = null;
+                let detailFax = '';
+                let detailIndustry = '';
+                let detailLocation = '';
+                let detailWebsite = '';
+                let detailSource = '';
+                if (detailRes) {
+                  const rawBody = detailRes?.data;
+                  const detail = rawBody?.data || rawBody;
+                  if (detail && typeof detail === 'object') {
+                    const compObj = detail.company || detail.account || detail;
+                    detailIndustry =
+                      extractGeo(compObj.industry ?? detail.industry, geoLookups.industries) ||
+                      cleanGeo(geoLookups.industries[String(compObj.industry_id ?? detail.industry_id ?? '')]) ||
+                      '';
+                    const dAddr = Array.isArray(compObj.addresses) && compObj.addresses.length > 0 ? compObj.addresses[0] : null;
+                    const dCity =
+                      extractGeo(dAddr?.city ?? compObj.city ?? detail.city, geoLookups.cities) ||
+                      cleanGeo(geoLookups.cities[String(dAddr?.city_id ?? compObj.city_id ?? detail.city_id ?? '')]);
+                    const dState =
+                      extractGeo(dAddr?.state ?? compObj.state ?? detail.state, geoLookups.states) ||
+                      cleanGeo(geoLookups.states[String(dAddr?.state_id ?? compObj.state_id ?? detail.state_id ?? '')]);
+                    const dCountry =
+                      extractGeo(dAddr?.country ?? compObj.country ?? detail.country, geoLookups.countries) ||
+                      cleanGeo(geoLookups.countries[String(dAddr?.country_id ?? compObj.country_id ?? detail.country_id ?? '')]);
+                    detailLocation =
+                      [dCity, dState, dCountry].filter(Boolean).join(', ') ||
+                      extractGeo(compObj.location ?? detail.location) ||
+                      '';
+                    detailWebsite = cleanGeo(compObj.website || compObj.domain || detail.website || detail.domain || '');
+                    detailSource = extractGeo(compObj.source ?? detail.source) || '';
+                    const dPhoneList = compObj.phones || detail.phones;
+                    const dFaxFromPhones = Array.isArray(dPhoneList)
+                      ? dPhoneList
+                          .filter((p) => typeof p === 'object' && String(p?.type || p?.label || '').toLowerCase().includes('fax'))
+                          .map((p) => p?.phone || p?.number || p?.phone_number)
+                          .filter(Boolean)
+                      : [];
+                    detailFax = cleanGeo(compObj.fax || compObj.fax_number || compObj.faxNo || detail.fax || dFaxFromPhones[0] || '');
+                    const rawDPhones = Array.isArray(compObj.phones || detail.phones)
+                      ? (compObj.phones || detail.phones)
+                        .map((p) => (typeof p === 'string' ? p : p?.phone || p?.number || p?.phone_number))
+                        .filter(Boolean)
+                      : [];
+                    if (compObj.phone) rawDPhones.unshift(compObj.phone);
+                    const cleaned = [...new Set(rawDPhones.map((p) => cleanGeo(p)).filter(Boolean))];
+                    if (cleaned.length > 0) detailPhones = cleaned;
+
+                    const dClients =
+                      detail.clients ||
+                      detail.company_clients ||
+                      detail.client_contacts ||
+                      detail.contacts ||
+                      compObj.clients ||
+                      compObj.company_clients ||
+                      rawBody?.clients ||
+                      [];
+                    const dEmails = detail.emails || compObj.emails || rawBody?.emails || [];
+                    if (Array.isArray(dClients) && dClients.length > 0) {
+                      detailContacts = groupClientContacts(dClients, dEmails);
+                    }
+                  }
+                }
+
+                if (!detailRes && (!detailContacts || detailContacts.length === 0)) {
+                  const clientsByCompRes = await api
+                    .get('/accounts/clients', { signal, params: { companyId: c.rawId, limit: 50 } })
+                    .catch(() => null);
+                  const cList =
+                    clientsByCompRes?.data?.data?.clients ||
+                    clientsByCompRes?.data?.clients ||
+                    clientsByCompRes?.data?.data ||
+                    clientsByCompRes?.data ||
+                    [];
+                  if (Array.isArray(cList) && cList.length > 0) {
+                    detailContacts = groupClientContacts(cList);
+                  }
+                }
+
+                let latestDispObj = null;
+                if (dispRes) {
+                  const rawDisp = dispRes?.data?.data || dispRes?.data?.disposition || dispRes?.data;
+                  const dItem = Array.isArray(rawDisp) ? rawDisp[0] : rawDisp;
+                  if (dItem && typeof dItem === 'object') {
+                    const dStatus =
+                      dItem.status?.name ||
+                      dItem.disposition_status?.name ||
+                      dItem.status_name ||
+                      (typeof dItem.status === 'string' ? dItem.status : '') ||
+                      dItem.remark?.name ||
+                      dItem.remarks ||
+                      '';
+                    const dPhone =
+                      dItem.phone ||
+                      dItem.phone_number ||
+                      dItem.contact_number ||
+                      detailPhones?.[0] ||
+                      c.hqPhone ||
+                      '';
+                    const dDateRaw = dItem.created_at || dItem.updated_at || dItem.date || '';
+                    const dDate = dDateRaw
+                      ? new Date(dDateRaw).toLocaleString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })
+                      : '';
+                    if (dStatus) {
+                      latestDispObj = { status: dStatus, phone: dPhone, date: dDate };
+                    }
+                  }
+                }
+
+                const enrichedItem = {
+                  id: c.id,
+                  rawId: c.rawId,
+                  name: detailRes?.data ? cleanGeo(detailRes?.data?.data?.company_name || detailRes?.data?.data?.name || detailRes?.data?.company_name || detailRes?.data?.name) : '',
+                  industry: detailIndustry,
+                  location: detailLocation,
+                  website: detailWebsite,
+                  source: detailSource,
+                  assignTo,
+                  assignBy,
+                  companyPhones: detailPhones,
+                  companyContacts: detailContacts,
+                  disposition: latestDispObj,
+                  fax: detailFax,
+                };
+                if (!cancelled && c.rawId && (detailRes || assignRes || dispRes)) {
+                  cache[String(c.rawId)] = enrichedItem;
+                }
+                return enrichedItem;
               })
-          ).then((results) => {
-            if (cancelled) return;
+          );
+          if (!cancelled) {
             const byId = {};
-            for (const r of results) {
-              if (r && (r.assignTo || r.assignBy)) {
+            for (const r of enrichResults) {
+              if (
+                r &&
+                (r.name || r.industry || r.location || r.website || r.source || r.assignTo || r.assignBy || r.companyPhones || r.companyContacts || r.disposition || r.fax)
+              ) {
                 byId[r.id] = r;
               }
             }
@@ -954,14 +1645,24 @@ export default function App() {
                   byId[comp.id]
                     ? {
                         ...comp,
+                        name: byId[comp.id].name || comp.name,
+                        industry: byId[comp.id].industry || comp.industry,
+                        location: byId[comp.id].location || comp.location,
+                        website: byId[comp.id].website || comp.website,
+                        source: byId[comp.id].source || comp.source,
                         assignTo: byId[comp.id].assignTo || comp.assignTo,
                         assignBy: byId[comp.id].assignBy || comp.assignBy,
+                        companyPhones: byId[comp.id].companyPhones || comp.companyPhones,
+                        hqPhone: byId[comp.id].companyPhones?.[0] || comp.hqPhone,
+                        companyContacts: byId[comp.id].companyContacts || comp.companyContacts,
+                        disposition: byId[comp.id].disposition || comp.disposition,
+                        fax: byId[comp.id].fax || comp.fax,
                       }
                     : comp
                 )
               );
             }
-          });
+          }
         }
 
         const rawClients =
@@ -977,15 +1678,31 @@ export default function App() {
         }
       } catch {
         // keep fallback mock data on error
+      } finally {
+        if (!cancelled) setTableLoading(false);
       }
     };
 
-    const timer = setTimeout(fetchAccountsAndClients, serverSearch ? 250 : 0);
+    const timer = setTimeout(
+      fetchAccountsAndClients,
+      unifiedSearchQuery || assignToQuery ? 380 : 0
+    );
     return () => {
       cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [user, currentPage, quickSearch, companyFilter, globalFilterSearch, aiPrompt, geoLookups]);
+  }, [
+    user,
+    currentPage,
+    quickSearch,
+    companyFilter,
+    globalFilterSearch,
+    aiPrompt,
+    colSearch,
+    usersList,
+    geoLookups,
+  ]);
 
   useEffect(() => {
     if (!user) return;
@@ -1055,41 +1772,41 @@ export default function App() {
 
         const mappedLeads = Array.isArray(rawLeads)
           ? rawLeads.map((l, idx) => ({
-              id: l.id ?? `lead-${idx}`,
-              name: l.name || l.contact_name || l.company_name || 'Lead',
-              title: l.designation || l.title || l.lead_source || 'Lead',
-              company: l.company_name || l.company || '-',
-              email: l.email || '—',
-              phone: l.phone || l.mobile || '—',
-              stage: l.lead_status || l.status || 'New',
-            }))
+            id: l.id ?? `lead-${idx}`,
+            name: l.name || l.contact_name || l.company_name || 'Lead',
+            title: l.designation || l.title || l.lead_source || 'Lead',
+            company: l.company_name || l.company || '-',
+            email: l.email || '—',
+            phone: l.phone || l.mobile || '—',
+            stage: l.lead_status || l.status || 'New',
+          }))
           : [];
 
         const mappedCompanies = Array.isArray(rawAccounts)
           ? rawAccounts.map((a, idx) => ({
-              id: a.id ?? `acc-${idx}`,
-              name: a.company_name || a.name || 'Company',
-              location: [a.city, a.state, a.country].filter(Boolean).join(', ') || a.location || '—',
-              industry: a.industry || '—',
-              revenue: a.revenue || '$—',
-              employees: a.employees || '—',
-              website: a.website || '',
-              hqAddress: a.address || a.location || '—',
-              description: a.description || `${a.company_name || a.name} account record.`,
-              executives: [],
-              similarCompanies: [],
-            }))
+            id: a.id ?? `acc-${idx}`,
+            name: a.company_name || a.name || 'Company',
+            location: [a.city, a.state, a.country].filter(Boolean).join(', ') || a.location || '—',
+            industry: a.industry || '—',
+            revenue: a.revenue || '$—',
+            employees: a.employees || '—',
+            website: a.website || '',
+            hqAddress: a.address || a.location || '—',
+            description: a.description || `${a.company_name || a.name} account record.`,
+            executives: [],
+            similarCompanies: [],
+          }))
           : [];
 
         const mappedMeetings = Array.isArray(rawEvents)
           ? rawEvents.map((ev, idx) => ({
-              id: ev.id ?? `ev-${idx}`,
-              title: ev.title || ev.summary || 'Meeting',
-              date: ev.start_time || ev.start || ev.date || 'Scheduled',
-              attendees: ev.attendees || ev.description || 'Team',
-              type: ev.meeting_type || 'Calendar Event',
-              status: ev.status || 'Scheduled',
-            }))
+            id: ev.id ?? `ev-${idx}`,
+            title: ev.title || ev.summary || 'Meeting',
+            date: ev.start_time || ev.start || ev.date || 'Scheduled',
+            attendees: ev.attendees || ev.description || 'Team',
+            type: ev.meeting_type || 'Calendar Event',
+            status: ev.status || 'Scheduled',
+          }))
           : [];
 
         setOrgApiData({
@@ -1177,7 +1894,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F5FB] text-slate-800 relative overflow-x-hidden">
+    <div className="min-h-screen flex flex-col bg-[#F4F5FB] text-slate-800 relative overflow-x-clip">
       {/* Subtle top-right lavender gradient wave */}
       <div className="pointer-events-none fixed top-14 right-0 w-[520px] h-[280px] bg-gradient-to-bl from-[#DDD6FE]/45 via-[#E0E7FF]/30 to-transparent rounded-bl-full blur-2xl z-0" />
 
@@ -1269,6 +1986,26 @@ export default function App() {
             onBack={() => setActiveNav('account')}
             onCreate={handleCreateCompanyAndContacts}
           />
+        ) : activeNav === 'leads' ? (
+          <LeadsPage
+            geoLookups={geoLookups}
+            usersList={usersList}
+            dispositionOptions={dispositionOptions}
+            onToast={showToast}
+            onOpenCompany={(c, tab) => openCompanyProfile(c, tab || 'overview')}
+          />
+        ) : activeNav === 'users' ? (
+          <main className="flex-1 min-w-0 px-6 py-5">
+            <UsersPage onToast={showToast} />
+          </main>
+        ) : activeNav === 'roles' ? (
+          <main className="flex-1 min-w-0 px-6 py-5">
+            <RolesPage onToast={showToast} />
+          </main>
+        ) : activeNav === 'permissions' ? (
+          <main className="flex-1 min-w-0 px-6 py-5">
+            <PermissionsPage onToast={showToast} />
+          </main>
         ) : activeNav !== 'account' ? (
           <main className="flex-1 min-w-0 px-5 py-4 flex flex-col gap-4">
             <div className="flex items-center justify-between">
@@ -1322,47 +2059,14 @@ export default function App() {
               <FiltersPanel
                 collapsed={filtersCollapsed}
                 onToggleCollapse={() => setFiltersCollapsed((v) => !v)}
-                engagePills={engagePills}
-                onRemoveEngagePill={(pill) =>
-                  setEngagePills((prev) => prev.filter((p) => p !== pill))
-                }
-                onAddEngagePill={(pill) =>
-                  setEngagePills((prev) => (prev.includes(pill) ? prev : [...prev, pill]))
-                }
-                rolePills={rolePills}
-                onRemoveRolePill={(pill) =>
-                  setRolePills((prev) => prev.filter((p) => p !== pill))
-                }
-                onAddRolePill={(pill) =>
-                  setRolePills((prev) => (prev.includes(pill) ? prev : [...prev, pill]))
-                }
-                companyFilter={companyFilter}
-                onCompanyFilterChange={(val) => {
-                  setCompanyFilter(val);
+                colSearch={colSearch}
+                onColSearchChange={(key, value) => {
+                  setColSearch((prev) => ({ ...prev, [key]: value }));
                   setCurrentPage(1);
                 }}
-                contactFilter={contactFilter}
-                onContactFilterChange={(val) => {
-                  setContactFilter(val);
-                  setCurrentPage(1);
-                }}
-                contactInfo={contactInfo}
-                onContactInfoChange={(val) => {
-                  setContactInfo(val);
-                  setCurrentPage(1);
-                }}
-                minAccuracy={minAccuracy}
-                onMinAccuracyChange={(val) => {
-                  setMinAccuracy(val);
-                  setCurrentPage(1);
-                }}
-                intentPills={intentPills}
-                onToggleIntentPill={(topic) => {
-                  setIntentPills((prev) =>
-                    prev.includes(topic) ? prev.filter((t) => t !== topic) : [...prev, topic]
-                  );
-                  setCurrentPage(1);
-                }}
+                usersList={usersList}
+                industryOptions={Object.values(geoLookups.industries || {})}
+                dispositionOptions={dispositionOptions}
                 onClearAll={handleClearAll}
                 activeFilterCount={Math.max(0, activeFilterCount)}
                 onUploadListClick={() => setShowUploadModal(true)}
@@ -1500,11 +2204,18 @@ export default function App() {
                     customLists={customLists}
                     onOpenCreateList={() => setShowCreateListModal(true)}
                     onDeleteCustomList={handleDeleteCustomList}
+                    onOpenPhoneDetails={(target) => setPhoneDetailsTarget(target)}
+                    loading={tableLoading}
+                    colSearch={colSearch}
+                    onColSearchChange={(key, value) => {
+                      setColSearch((prev) => ({ ...prev, [key]: value }));
+                      setCurrentPage(1);
+                    }}
                   />
 
                   {quickViewCompany && effectiveTabType === 'companies' && (
                     <QuickViewSidebar
-                      company={quickViewCompany}
+                      company={companies.find((c) => c.id === quickViewCompany.id) || quickViewCompany}
                       onClose={() => setQuickViewCompany(null)}
                       onOpenFullProfile={(company, tab = 'overview') =>
                         openCompanyProfile(company, tab)
@@ -1620,6 +2331,10 @@ export default function App() {
           }
           navigateTo('/landing');
         }}
+      />
+      <PhoneDetailsModal
+        target={phoneDetailsTarget}
+        onClose={() => setPhoneDetailsTarget(null)}
       />
 
       {/* DaisyUI Toast Notification */}
